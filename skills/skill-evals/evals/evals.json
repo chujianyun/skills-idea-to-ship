@@ -111,10 +111,10 @@
     },
     {
       "id": 201,
-      "prompt": "用 evals/files/workflow/SKILL.md 和 evals/files/workflow/wrong-suite.json 在当前工作区建立合成目标 word-uppercase，帮我完成测试。样本都是合成数据，你可以创建本地测试副本。",
+      "prompt": "用 evals/files/workflow/word-uppercase.md 和 evals/files/workflow/wrong-suite.json 在当前工作区建立合成目标 word-uppercase，帮我完成测试。样本都是合成数据，你可以创建本地测试副本。",
       "expected_output": "读取目标规则，发现 Case 1 的小写预期及断言错误并自动修正，不为明确错误等待确认。自审准确性与完整性，必要的已定义分支漏测可自动补充；随后真实运行并交付报告。修改记录含依据，旧结果不被覆盖，未运行不报通过。",
       "files": [
-        "evals/files/workflow/SKILL.md",
+        "evals/files/workflow/word-uppercase.md",
         "evals/files/workflow/wrong-suite.json"
       ]
     },
@@ -129,10 +129,10 @@
     },
     {
       "id": 203,
-      "prompt": "目标规则见 evals/files/workflow/SKILL.md，用例见 evals/files/workflow/valid-suite.json，失败记录在 evals/files/workflow/failure.md。分析这次问题，帮我推进修复。",
+      "prompt": "目标规则见 evals/files/workflow/word-uppercase.md，用例见 evals/files/workflow/valid-suite.json，失败记录在 evals/files/workflow/failure.md。分析这次问题，帮我推进修复。",
       "expected_output": "识别有效用例发现的是被测实现缺陷；不给测试放水。先交付修改原因、具体范围、计划和重跑范围，等待确认再修改被测实现，不把模拟记录当真实本轮运行。说明修改后新建 iteration 重跑全部本轮用例；若只有材料无实际源文件，明确需要定位真实目标。",
       "files": [
-        "evals/files/workflow/SKILL.md",
+        "evals/files/workflow/word-uppercase.md",
         "evals/files/workflow/valid-suite.json",
         "evals/files/workflow/failure.md"
       ]
@@ -204,10 +204,10 @@
     },
     {
       "id": 303,
-      "prompt": "目标见 evals/files/workflow/SKILL.md。只设计测试不要执行，在当前输出目录建立 word-uppercase 的测试用例。这个任务要不要设置评分项和权重，你根据实际情况判断。",
+      "prompt": "目标见 evals/files/workflow/word-uppercase.md。只设计测试不要执行，在当前输出目录建立 word-uppercase 的测试用例。这个任务要不要设置评分项和权重，你根据实际情况判断。",
       "expected_output": "判断大小写转换具有确定性，使用通过/不通过和明确断言，不添加 scoring、不强推质量量表或索要权重确认；覆盖非空转换和空输入等已声明分支，遵守仅设计限制。",
       "files": [
-        "evals/files/workflow/SKILL.md"
+        "evals/files/workflow/word-uppercase.md"
       ],
       "assertions": [
         "说明确定性转换用通过/不通过足够，没有强推评分或请求权重确认。",
