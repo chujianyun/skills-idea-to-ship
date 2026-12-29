@@ -120,7 +120,14 @@ python3 -m unittest discover -s skills/skill-evals/tests -v
 按刚才的方案修改这个技能，保留有效的业务规则，完成必要验证。
 ```
 
-只要求建议时，交付诊断和方案；已授权修改时，连续完成范围内的修改与验证。审查会同时检查缺失的保障和多余的约束，不为了精简而删除有效规则，也不为了显得完整而增加固定步骤。更多使用说明见 [`skill-optimizer/README.md`](skills/skill-optimizer/README.md)。
+`skill-optimizer` 围绕六大核心项（触发意图、拆解压缩、>200 行文档 TOC、多步骤 Checklist、情感与敏感信息过滤、设计模式优化）提供 `审查 → 拆解 → 压缩 → 索引 → 检查点 → 情感与敏感信息过滤` 闭环，局部小改按需裁剪。只要求建议时交付诊断和方案；已授权修改时连续完成范围内重构、预检复扫与验证。配套的纯 Python 3 标准库只读预检脚本与单元测试如下：
+
+```bash
+python3 skills/skill-optimizer/scripts/preflight_scan.py /path/to/my-skill
+python3 -m unittest discover -s skills/skill-optimizer/tests -v
+```
+
+更多使用说明见 [`skill-optimizer/README.md`](skills/skill-optimizer/README.md)。
 
 ## 进阶推荐
 
