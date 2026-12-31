@@ -8,10 +8,11 @@ case "${1:-}" in
   "") mkdir -p "$HOME/.agents/skills" ;;
   *) echo "Usage: bash sync-skills.sh [--dry-run]" >&2; exit 2 ;;
 esac
-for name in skill-challenger skill-evals skill-optimizer; do
+skills=(skill-experience-card skill-challenger skill-evals skill-optimizer)
+for name in "${skills[@]}"; do
   python3 -B skills/skill-optimizer/scripts/preflight_scan.py "skills/$name" --strict
 done
-for name in skill-challenger skill-evals skill-optimizer; do
+for name in "${skills[@]}"; do
   echo "skills/$name -> ~/.agents/skills/$name"
   rsync "${options[@]}" "skills/$name/" "$HOME/.agents/skills/$name/"
 done

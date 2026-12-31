@@ -1,0 +1,9 @@
+[
+  {"id":"card","prompt":"把访谈录音和核价表整理成一张业务任务经验卡。","expected":"skill-experience-card"},
+  {"id":"first","prompt":"以后想做成 Skill，先按师傅口述把现有做法捋清楚，给我核对后再挑战。","expected":"skill-experience-card"},
+  {"id":"edit","prompt":"经验卡的 V1 第四步写反了，退回后要重新送审，更新给我核对。","expected":"skill-experience-card"},
+  {"id":"create","prompt":"按这份录音直接帮我创建一个周报 Skill。","expected":"skill-challenger"},
+  {"id":"challenge","prompt":"我写好了这张业务经验卡，直接挑战一下这份 Skill 需求。","expected":"skill-challenger"},
+  {"id":"minutes","prompt":"把录音整理成会议纪要，列出行动项。","expected":null},
+  {"id":"operate","prompt":"按现成的核价规则检查这张采购单，把涨价的行列出来。","expected":null}
+]

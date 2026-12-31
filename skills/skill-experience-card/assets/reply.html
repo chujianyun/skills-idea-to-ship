@@ -1,0 +1,55 @@
+<!-- 复制到正文末尾。将方括号内容替换为转义后的纯文本，不插入脚本。
+     按需复制或删除修改选项。确认文案对应当前任务、版本、未决项和已有授权。 -->
+<style>
+#card-reply {margin-top:1.6em;padding:1em;border-left:4px solid var(--p-accent-line);background:var(--p-accent-soft);color:var(--p-body)}
+#card-reply textarea,#card-reply button {font:inherit;max-width:100%;padding:.45em;border-radius:5px;border:1px solid var(--p-border)}
+#card-reply textarea {display:block;width:100%;margin:.5em 0;background:var(--p-paper);color:var(--p-body)}
+#card-reply button {background:var(--p-struct-deep);color:white;cursor:pointer}
+#card-reply small {display:block;margin-top:.5em;color:var(--p-muted)}
+#card-reply label {display:block;cursor:pointer;overflow-wrap:anywhere;margin:.4em 0}
+@media print {#card-reply {display:none}}
+</style>
+<div id="card-reply" hidden>
+  <strong>核对这张卡</strong>
+  <label><input type="radio" name="card-choice"> 请修改［版本、具体规则与处理方式］，再给我核对新版。</label>
+  <label><input type="radio" name="card-choice"> 确认［任务、版本］如实记录了现有做法。［保留的分歧与原定下一步］</label>
+  <textarea rows="4" aria-label="可编辑的回复草稿"></textarea>
+  <button type="button">复制回复</button>
+  <small role="status">复制后回到对话发送。本页不提交、不保存修改。</small>
+</div>
+<script>
+(() => {
+  const panel = document.getElementById('card-reply');
+  const choices = panel.querySelectorAll('input');
+  const reset = () => choices.forEach(choice => { choice.checked = false; });
+  const draft = panel.querySelector('textarea');
+  const note = panel.querySelector('small');
+  const hint = note.textContent;
+  panel.hidden = false;
+  draft.oninput = () => { reset(); note.textContent = hint; };
+  let previous = '';
+  choices.forEach(choice => choice.onchange = () => {
+    if (draft.value.trim() && draft.value !== previous && !confirm('替换已编辑的回复草稿？')) {
+      reset();
+      return;
+    }
+    draft.value = previous = choice.parentElement.textContent.trim();
+    note.textContent = hint;
+  });
+  panel.querySelector('button').onclick = async () => {
+    if (!draft.value.trim()) {
+      note.textContent = '请先选择或填写回复。';
+      draft.focus();
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(draft.value);
+      note.textContent = '已复制，请回到对话粘贴并发送。';
+    } catch {
+      draft.focus();
+      draft.select();
+      note.textContent = '请手动复制选中的文字，回到对话发送。';
+    }
+  };
+})();
+</script>

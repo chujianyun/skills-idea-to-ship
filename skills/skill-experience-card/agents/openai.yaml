@@ -1,0 +1,4 @@
+interface:
+  display_name: "业务任务经验卡"
+  short_description: "从口述、录音和资料整理业务做法，生成六栏经验卡供核对，按需交给需求挑战"
+  default_prompt: "请用 $skill-experience-card 把我的材料整理成一张业务任务经验卡，等我核对后再进入需求挑战。"

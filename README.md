@@ -1,9 +1,10 @@
 # Skills Idea to Ship
 
-从一句话想法开始，澄清 Skill 的用途与边界，再为写好的技能设计测试、审查用例、执行评测、审查优化。本仓库提供三个可以独立使用、也可以配合使用的技能。
+可以从一句话想法直接开始，也可以先把业务经验整理成卡，核对后再澄清 Skill 需求、编写、测试和优化。本仓库提供四个可以独立使用、也可以配合使用的技能。
 
 | 技能 | 什么时候用 | 主要交付 |
 |---|---|---|
+| [`skill-experience-card`](skills/skill-experience-card/SKILL.md) | 可选。先从资料、录音或口述还原一件事的做法 | 六栏 Markdown 经验卡、纸墨 HTML 核对页、未决问题 |
 | [`skill-challenger`](skills/skill-challenger/SKILL.md) | 创建前澄清用途、检查需求描述的缺失与可补充之处 | 红黄绿灯、准入状态、具体补充建议和创建需求简报 |
 | [`skill-evals`](skills/skill-evals/SKILL.md) | 创建、自审、执行或修复技能测试 | 用例、覆盖矩阵、修改记录、实际输出与测试报告 |
 | [`skill-optimizer`](skills/skill-optimizer/SKILL.md) | 已有技能存在误触发、冗余规则、执行停顿或结构问题 | 审查结论、修改方案，以及获授权后的修改与验证 |
@@ -11,6 +12,7 @@
 ## 如何配合使用
 
 ```text
+梳理（可选）：资料或口述 → skill-experience-card → 用户核对 → 交付经验卡或进入 skill-challenger
 新建：技能想法 → skill-challenger → 技能编写 → skill-evals（创建 → 自审 → 执行 → 修复重跑）
 迭代：已有技能与用例 → skill-evals（自审 → 执行 → 问题分流 → 修改后重跑）
 优化：skill-optimizer（审查 → 方案 → 授权后修改）→ skill-evals 回归重跑
@@ -37,12 +39,13 @@
 
 ## 安装
 
-在仓库根目录运行 `bash sync-skills.sh --dry-run` 查看范围，运行 `bash sync-skills.sh` 覆盖安装三个同名技能。需要 Bash、rsync 和 Python 3.9+。保留目标目录中额外的文件，已有本地改动请先备份。
+在仓库根目录运行 `bash sync-skills.sh --dry-run` 查看范围，运行 `bash sync-skills.sh` 覆盖安装四个同名技能。需要 Bash、rsync 和 Python 3.9+。保留目标目录中额外的文件，已有本地改动请先备份。
 
 将所需技能的**整个目录**复制到宿主的技能目录，保留其中的 `references/`、`scripts/`、`evals/` 等配套文件。例如，安装到 `~/.agents/skills`：
 
 ```bash
 mkdir -p ~/.agents/skills
+cp -R skills/skill-experience-card ~/.agents/skills/
 cp -R skills/skill-challenger ~/.agents/skills/
 cp -R skills/skill-evals ~/.agents/skills/
 cp -R skills/skill-optimizer ~/.agents/skills/
@@ -51,6 +54,24 @@ cp -R skills/skill-optimizer ~/.agents/skills/
 从仓库根目录执行，按需选择对应命令；已有同名技能时，先核对本地修改再更新。其他宿主请替换为其实际技能目录。
 
 显式使用 `$技能名` 最直接，是否自动选中由宿主决定。创建和汇总评测所用的配套脚本仅依赖 Python 3 标准库；实际执行模型评测还需要宿主提供独立上下文运行能力。
+
+## 先把业务做法讲清楚（可选）
+
+`skill-experience-card` 适合能讲出上一次怎么做、还没想好如何封装成 Skill 的人。它先用自己的话复述目标和问题，再按**场景、输入、输出、关键步骤、人工确认点、异常情况**整理一件事。输入区分创建时的固定资料和每次使用时的材料。
+
+```text
+用 $skill-experience-card 把师傅的访谈转写和这份核价表整理成经验卡，只要卡片。
+```
+
+```text
+先帮我把录音里的核价流程捋清楚，做成经验卡。我核对后，再用 $skill-challenger 挑战，先不要创建。
+```
+
+手册写“超过 5%”，访谈说“达到 5%”，核对页会问“上次 100 元，这次 105 元，要交主管复核吗？”可以修改后核对新版，也可以确认记录准确，把分歧留给挑战。网页只生成可编辑的回复草稿，需回到对话发送。业务中的人工审批与核对卡片是两件事。
+
+- 只要卡就到此结束。已经要求挑战或创建的，确认当前版本后沿用原请求。确认卡片本身不会授权创建或跳过挑战。已想清楚的需求可直接走下节。
+- 纸墨 HTML 需要宿主另有 `paper-ink-html`，本仓库不附带。缺少时先交付 Markdown，用户明确接受后可用文字核对。原始音频需要可用的本地转写能力，也可直接提供逐字稿。不会自动上传录音。
+- [经验卡用例](skills/skill-experience-card/evals/evals.json)验证加载后的行为，[路由用例](skills/skill-experience-card/evals/routes.json)单独检查与直接挑战、创建和普通纪要的区分。
 
 ## 创建前澄清需求
 
