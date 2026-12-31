@@ -6,15 +6,17 @@
 
 ```text
 evals.json                 冻结用例；仅协调者/评分者读取
-manifest.json              运行清单、快照哈希、断言和可选评分方案
+plan.json                  冻结本轮运行集合、任务摘要、断言和评分方案
+manifest.json              工作清单与计划摘要
+ready/                     启动前校验记录
 snapshots/with_skill/      候选技能快照
 snapshots/old_skill/       可选旧版快照
-eval-1/with_skill/run-1/
+jobs/<随机编号>/
+  resources/              独立运行副本，无技能对照不创建
   inputs/                 每次运行自己的附件副本
   outputs/
   task.json               交给执行者的最小任务
   run.json                状态及实际环境记录
-eval-1/without_skill/run-1/
 benchmark.json            summarize 生成
 report.md                 summarize 生成
 feedback.json             真实人工评审后由协调者记录
@@ -28,20 +30,20 @@ feedback.json             真实人工评审后由协调者记录
 
 ## 调用执行者
 
-读取 `task.json`，用宿主的实际运行能力执行其中的原始任务。`skill_path` 为 `null` 时不用目标技能；否则读取指定快照中的 SKILL.md 并按需使用资源。只能往该运行目录输出，附件副本允许修改，技能快照只读。执行日志中记录实际输出路径。协调者应核实产物存在，而不只接受“我做完了”的回复。
+每次启动前用 `python3 scripts/eval_workspace.py verify <iteration> <manifest中该条path>` 检查计划、任务、资源及初始输入。只对 pending 运行执行，阻断解除后先记下恢复依据再将 blocked 改回 pending。失败时不派发，核实原因并重新准备。成功后只把返回的任务和该任务目录交给执行者。启动后输入副本允许修改，资源保持只读。`skill_path` 为 `null` 时不用目标技能；否则读取指定快照中的 SKILL.md 并按需使用资源。只能往该运行目录输出，附件副本允许修改，技能快照只读。执行日志中记录实际输出路径。协调者应核实产物存在，而不只接受“我做完了”的回复。
 
 独立上下文运行的启动方式由宿主决定，以下只是传入内容形状，不是某个 API：
 
 ```json
 {
   "prompt": "统计销售额并生成图表",
-  "skill_path": "/workspace/iteration-1/snapshots/with_skill",
-  "input_map": {"evals/files/sales.csv": "/workspace/iteration-1/eval-1/with_skill/run-1/inputs/evals/files/sales.csv"},
-  "output_dir": "/workspace/iteration-1/eval-1/with_skill/run-1/outputs"
+  "skill_path": "/workspace/iteration-1/jobs/abc/resources",
+  "input_map": {"evals/files/sales.csv": "/workspace/iteration-1/jobs/abc/inputs/evals/files/sales.csv"},
+  "output_dir": "/workspace/iteration-1/jobs/abc/outputs"
 }
 ```
 
-评分材料不能传给执行者。技能快照本身可能包含 evals：运行器应限制读取评测材料，执行者不得访问它们。若宿主不能限制并且轨迹不能排除读取，标记受限；不要通过要求执行者“不要看”便声称达到了强沙箱隔离。
+评分材料不能传给执行者。协调者完整快照保留所有评测内容。执行副本排除顶层 evals、tests 和 references/acceptance-cases.md。其余文件仍需检查是否有泄题，业务必需材料通过 files 显式传入。只允许访问本次运行目录，不共享其他运行、快照、评分或历史。若宿主不能限制并且轨迹不能排除读取，标记受限；不要通过要求执行者“不要看”便声称达到了强沙箱隔离。
 
 ## 保存完成状态
 
@@ -83,6 +85,9 @@ feedback.json             真实人工评审后由协调者记录
 可选质量评分的 scoring 与 score_results 字段见 [评分协议](scoring.md)。只有已确认的方案可进入 prepare；逐例冻结且不发给执行者。summarize 校验维度、证据及取值，独立计算 quality_score，不采信手填总分；无 scoring 的旧用例和旧 manifest 继续使用原断言逻辑。
 
 ## 汇总口径
+
+- v2 用 plan.json 恢复原计划。清单缺行、重复、断言或任务漂移、缺少有效日志、产物检查失败时标记该条无效，保留其他正常配对。计划损坏或版本不明时停止。旧版 v1 可汇总已有分数，但无启动核验记录，不参与收益比较。校验记录用于检测意外变化，不是防篡改签名。
+- 完成需有非空的 transcript.md 或 transcript.jsonl。未指定 output_checks 时至少一个非空产物，指定后按冻结规则逐项核验。完整性错误单列，不能当作成功；合法空文件应事先指定 exists。
 
 - 质量分单列：每例／配置／重复次数展示分项和总分，quality_scored 仅计完整有效质量分；缺判定总分为 null，不纳入断言通过率和 delta，也不跨方案平均。
 - 所有计划运行均计数。已完成但缺少评分的记入 ungraded；损坏 JSON 或结构错误进入 errors，不能默默跳过后宣布全量成功。

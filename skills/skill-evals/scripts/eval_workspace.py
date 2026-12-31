@@ -7,9 +7,11 @@ import math
 import re
 import shutil
 import statistics
+import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from validate_evals import check_outputs
 from scoring import score_results, validate_scoring
 
 
@@ -46,6 +48,17 @@ def check_skill(root):
         require(not path.is_symlink(), f"Snapshot requires regular files, found symlink: {path}")
 
 
+def copy_runtime(snapshot, runtime):
+    def exclude(directory, names):
+        if Path(directory) == snapshot:
+            return {"evals", "tests", ".DS_Store"}
+        if Path(directory) == snapshot / "references":
+            return {"acceptance-cases.md"}
+        return set()
+
+    shutil.copytree(snapshot, runtime, ignore=exclude)
+
+
 def prepare(args):
     skill = Path(args.skill).resolve()
     check_skill(skill)
@@ -75,6 +88,8 @@ def prepare(args):
         require(len(assertions) == len(set(assertions)), f"eval {cid}: duplicate assertions")
         if args.ids and cid not in args.ids:
             continue
+        invalid = check_outputs(case.get("output_checks", {}))
+        require(not invalid, f"eval {cid}: {invalid}")
         if "scoring" in case:
             errors = validate_scoring(case["scoring"], confirmed=True)
             require(not errors, f"eval {cid}: {'; '.join(errors)}")
@@ -117,7 +132,7 @@ def prepare(args):
     for case, files in cases:
         for config in configs:
             for repetition in range(1, args.repeat + 1):
-                relative = f"eval-{case['id']}/{config}/run-{repetition}"
+                relative = "jobs/" + uuid.uuid4().hex
                 run_dir = iteration / relative
                 (run_dir / "outputs").mkdir(parents=True)
                 (run_dir / "inputs").mkdir()
@@ -127,17 +142,94 @@ def prepare(args):
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, dest)
                     mapping[filename] = str(dest)
-                task = {"prompt": case["prompt"], "skill_path": snapshots.get(config, {}).get("path"),
+                runtime = None
+                if config in snapshots:
+                    runtime = run_dir / "resources"
+                    copy_runtime(Path(snapshots[config]["path"]), runtime)
+                task = {"prompt": case["prompt"], "skill_path": str(runtime) if runtime else None,
                         "input_map": mapping, "output_dir": str(run_dir / "outputs")}
                 write(run_dir / "task.json", task)
                 write(run_dir / "run.json", {"status": "pending", "environment": {}, "limitations": [], "error": None})
                 runs.append({"case_id": str(case["id"]), "config": config, "repeat": repetition,
                              "path": relative, "assertions": case.get("assertions", []),
-                             "scoring": case.get("scoring")})
-    write(iteration / "manifest.json", {"schema_version": 1, "skill_name": suite["skill_name"],
-          "configs": list(configs), "snapshots": snapshots,
-          "evals_sha256": hashlib.sha256((iteration / "evals.json").read_bytes()).hexdigest(), "runs": runs})
+                             "scoring": case.get("scoring"), "output_checks": case.get("output_checks", {}),
+                             "task_sha256": checksum(run_dir / "task.json"),
+                             "inputs_sha256": digest(run_dir / "inputs"),
+                             "resources_sha256": digest(runtime) if runtime else None})
+    plan = {"schema_version": 2, "skill_name": suite["skill_name"],
+            "configs": list(configs), "snapshots": snapshots, "runs": runs,
+            "evals_sha256": checksum(iteration / "evals.json")}
+    write(iteration / "plan.json", plan)
+    write(iteration / "manifest.json", {**plan, "plan_sha256": checksum(iteration / "plan.json")})
+    (iteration / "ready").mkdir()
     return {"iteration": str(iteration), "planned_runs": len(runs), "executed_runs": 0}
+
+
+def checksum(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_plan(iteration):
+    manifest = read(iteration / "manifest.json")
+    if manifest.get("schema_version") == 1 and not (iteration / "plan.json").exists():
+        return manifest, manifest["runs"]
+    require(manifest.get("schema_version") == 2, "Unsupported manifest version")
+    path = iteration / "plan.json"
+    require(checksum(path) == manifest.get("plan_sha256"), "Frozen plan changed")
+    plan = read(path)
+    for key in ("configs", "snapshots", "evals_sha256", "skill_name"):
+        require(manifest.get(key) == plan[key], f"Manifest {key} differs from frozen plan")
+    return plan, manifest["runs"]
+
+
+def check_task(root, item):
+    require(checksum(root / "task.json") == item["task_sha256"], "Task changed after prepare")
+    runtime = root / "resources"
+    if item["resources_sha256"] is not None:
+        require(runtime.is_dir() and digest(runtime) == item["resources_sha256"], "Skill resources changed")
+    else:
+        require(not runtime.exists(), "Unexpected skill resources")
+
+
+def verify(iteration, relative):
+    """Verify initial inputs just before dispatch. Working copies can change after launch."""
+    iteration = Path(iteration).resolve()
+    plan, live = load_plan(iteration)
+    require(plan["schema_version"] == 2, "Prepare a new iteration before dispatch")
+    matches = [r for r in plan["runs"] if r["path"] == relative]
+    require(len(matches) == 1, "Unknown run path")
+    item = matches[0]
+    root = (iteration / relative).resolve()
+    require(root.is_relative_to(iteration), "Run path escapes iteration")
+    receipt = iteration / "ready" / root.name
+    require(read(root / "run.json")["status"] == "pending", "Only pending runs can start")
+    # A failed second preflight must not leave a previous success in force.
+    if receipt.exists():
+        write(receipt, None)
+    require([r for r in live if r["path"] == relative] == matches, "Manifest run changed")
+    require(checksum(iteration / "evals.json") == plan["evals_sha256"], "Frozen evals changed")
+    check_task(root, item)
+    require((root / "inputs").is_dir() and digest(root / "inputs") == item["inputs_sha256"],
+            "Initial inputs changed")
+    write(receipt, checksum(iteration / "plan.json"))
+    return read(root / "task.json")
+
+
+def check_evidence(root, checks):
+    logs = [root / name for name in ("transcript.md", "transcript.jsonl")]
+    require(any(p.is_file() and p.read_bytes().strip() for p in logs), "Missing or empty transcript")
+    outputs = root / "outputs"
+    require(outputs.is_dir() and not outputs.is_symlink(), "Missing output directory")
+    if not checks:
+        require(any(p.is_file() and not p.is_symlink() and p.stat().st_size
+                    for p in outputs.rglob("*")), "Completed run has no nonempty output files")
+    for name, kind in checks.items():
+        path = (outputs / name).resolve()
+        require(path.is_relative_to(outputs) and path.is_file(), f"Missing output: {name}")
+        if kind == "json":
+            read(path)
+        elif kind == "nonempty":
+            require(path.stat().st_size, f"Empty output: {name}")
 
 
 def metric(value, name):
@@ -150,7 +242,7 @@ def stats(values):
     return {"n": len(values), "mean": statistics.mean(values) if values else None}
 
 
-def collect(iteration, item):
+def collect(iteration, item, issues, plan_hash):
     root = (iteration / item["path"]).resolve()
     require(root.is_relative_to(iteration), "Run path escapes iteration")
     record = {**item, "status": "invalid", "grade": None, "quality_score": None, "total_tokens": None,
@@ -169,12 +261,15 @@ def collect(iteration, item):
             require(isinstance(timing, dict), "timing.json must be an object")
             for name in ("total_tokens", "duration_ms"):
                 record[name] = metric(timing.get(name), name)
-        if status != "completed":
+        record["errors"].extend(issues)
+        if plan_hash:
+            check_task(root, item)
+        if status != "completed" or issues:
             return record
-        require((root / "outputs").is_dir() and any(p.is_file() for p in (root / "outputs").rglob("*")),
-                "Completed run has no actual output files")
-        require((root / "transcript.md").is_file() or (root / "transcript.jsonl").is_file(),
-                "Completed run lacks transcript.md or transcript.jsonl")
+        receipt = iteration / "ready" / root.name
+        if not plan_hash or not receipt.is_file() or read(receipt) != plan_hash:
+            record["limitations"].append("Initial inputs not verified before dispatch")
+        check_evidence(root, item.get("output_checks", {}))
         assertions = item["assertions"]
         if not (root / "grading.json").exists():
             return record
@@ -219,7 +314,8 @@ def comparable(a, b):
 
 def summarize(args):
     iteration = Path(args.iteration).resolve()
-    manifest = read(iteration / "manifest.json")
+    manifest, live = load_plan(iteration)
+    plan_hash = checksum(iteration / "plan.json") if manifest["schema_version"] == 2 else None
     errors = []
     for config, snap in manifest["snapshots"].items():
         path = Path(snap["path"])
@@ -228,10 +324,27 @@ def summarize(args):
     if hashlib.sha256((iteration / "evals.json").read_bytes()).hexdigest() != manifest["evals_sha256"]:
         errors.append("Frozen evals.json changed")
     frozen_cases = {str(c["id"]): c for c in read(iteration / "evals.json")["evals"]}
+    listed = defaultdict(list)
+    for row in live:
+        listed[row["path"]].append(row)
+    records = []
     for item in manifest["runs"]:
-        frozen = frozen_cases.get(item["case_id"], {})
-        require(item.get("scoring") == frozen.get("scoring"), "Manifest scoring differs from frozen evals")
-    records = [collect(iteration, item) for item in manifest["runs"]]
+        frozen = frozen_cases.get(item["case_id"])
+        require(frozen is not None, "Run references unknown case")
+        rows = listed.pop(item["path"], [])
+        issues = []
+        if len(rows) != 1:
+            issues.append("Missing or duplicate manifest row")
+        else:
+            row = rows[0]
+            require(row.get("scoring") == frozen.get("scoring"), "Manifest scoring differs from frozen evals")
+            if row.get("assertions") != frozen.get("assertions", []):
+                issues.append("Assertions differ from frozen evals")
+            if {**row, "scoring": row.get("scoring")} != {**item, "scoring": item.get("scoring")}:
+                issues.append("Run differs from frozen plan")
+        records.append(collect(iteration, item, issues, plan_hash))
+    if listed:
+        errors.append("Unexpected runs outside frozen plan")
     groups = {}
     per_case = defaultdict(list)
     for config in manifest["configs"]:
@@ -288,8 +401,12 @@ def summarize(args):
             lines.append(f"{name} 平均差值：{delta[name]['mean']}；有效配对数：{delta[name]['n']}。")
     lines += ["", "## 运行与证据", ""]
     for r in records:
-        lines.append(f"- [{r['path']}]({r['path']}/run.json)：{r['status']}；"
-                     f"[产物]({r['path']}/outputs/)；[评分]({r['path']}/grading.json)；[日志]({r['path']}/transcript.md)")
+        log = "transcript.md" if (iteration / r["path"] / "transcript.md").is_file() else "transcript.jsonl"
+        label = f"Case {r['case_id']} · {r['config']} · 第 {r['repeat']} 次"
+        links = [f"[{title}]({r['path']}/{name})" for title, name in
+                 (("产物", "outputs/"), ("评分", "grading.json"), ("观察", "observations.md"), ("日志", log))
+                 if (iteration / r["path"] / name).exists()]
+        lines.append(f"- [{label}]({r['path']}/run.json)：{r['status']} " + " · ".join(links))
         grade = r["grade"]
         verdict = ("记录无效" if r["errors"] else "未判定" if not grade else
                    "不通过" if grade["failed"] else "未判定" if grade["unresolved"] else "通过")
@@ -331,11 +448,17 @@ def main():
     mode = prep.add_mutually_exclusive_group()
     mode.add_argument("--baseline-skill")
     mode.add_argument("--candidate-only", action="store_true")
+    verify_run = sub.add_parser("verify", help="Pre-dispatch check; returns only the worker task")
+    verify_run.add_argument("iteration")
+    verify_run.add_argument("path", help="Run path from manifest.json")
     summary = sub.add_parser("summarize")
     summary.add_argument("iteration")
     args = parser.parse_args()
     try:
-        result = prepare(args) if args.command == "prepare" else summarize(args)
+        if args.command == "verify":
+            result = verify(args.iteration, args.path)
+        else:
+            result = prepare(args) if args.command == "prepare" else summarize(args)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         parser.exit(2, f"Error: {exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))

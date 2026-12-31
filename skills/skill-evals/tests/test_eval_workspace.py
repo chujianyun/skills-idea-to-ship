@@ -35,7 +35,10 @@ class WorkspaceTests(unittest.TestCase):
         args.update(options)
         out = ev.prepare(Namespace(**args))
         iteration = Path(out["iteration"])
-        return iteration, ev.read(iteration / "manifest.json")
+        manifest = ev.read(iteration / "manifest.json")
+        for item in manifest["runs"]:
+            ev.verify(iteration, item["path"])
+        return iteration, manifest
 
     def complete(self, iteration, item, passed=True, tokens=None, **env_overrides):
         run_dir = iteration / item["path"]
@@ -193,6 +196,122 @@ class WorkspaceTests(unittest.TestCase):
         result = self.summarize(iteration)
         self.assertTrue(all(r["errors"] for r in result["runs"]))
         self.assertIsNone(result["delta"])
+
+    def test_changed_task_or_assertion_only_invalidates_affected_pair(self):
+        for field in ("prompt", "assertions", "input_map"):
+            with self.subTest(field=field):
+                iteration, manifest = self.prepare(repeat=2)
+                first = manifest["runs"][0]
+                if field == "assertions":
+                    first["assertions"] = ["Different criterion"]
+                    ev.write(iteration / "manifest.json", manifest)
+                else:
+                    path = iteration / first["path"] / "task.json"
+                    task = ev.read(path)
+                    task[field] = "different" if field == "prompt" else {}
+                    ev.write(path, task)
+                for item in manifest["runs"]:
+                    self.complete(iteration, item)
+                result = self.summarize(iteration)
+                self.assertEqual(result["paired_runs"], 1)
+                self.assertTrue(result["runs"][0]["errors"])
+                self.assertEqual(result["run_summary"]["with_skill"]["graded"], 1)
+
+    def test_missing_or_duplicate_run_cannot_change_plan(self):
+        for duplicate in (False, True):
+            iteration, manifest = self.prepare()
+            a, b = manifest["runs"]
+            for item in (a, b):
+                self.complete(iteration, item)
+            manifest["runs"] = [a, b, b] if duplicate else [a]
+            ev.write(iteration / "manifest.json", manifest)
+            result = self.summarize(iteration)
+            self.assertEqual(result["planned_runs"], 2)
+            self.assertTrue(result["runs"][1]["errors"])
+            self.assertIsNone(result["delta"])
+
+    def test_empty_evidence_is_rejected(self):
+        for file in ("transcript.md", "outputs/result.json"):
+            iteration, manifest = self.prepare()
+            for item in manifest["runs"]:
+                self.complete(iteration, item)
+            (iteration / manifest["runs"][0]["path"] / file).write_text("")
+            self.assertIsNone(self.summarize(iteration)["delta"])
+
+    def test_required_artifacts_and_intentional_empty_file(self):
+        case = self.suite["evals"][0]
+        case["output_checks"] = {"result.json": "json", "flag": "exists"}
+        ev.write(self.skill / "evals/evals.json", self.suite)
+        iteration, manifest = self.prepare(candidate_only=True)
+        a = manifest["runs"][0]
+        self.complete(iteration, a)
+        outputs = iteration / a["path"] / "outputs"
+        self.assertTrue(self.summarize(iteration)["runs"][0]["errors"])
+        (outputs / "flag").touch()
+        self.assertFalse(self.summarize(iteration)["runs"][0]["errors"])
+        (outputs / "result.json").write_text("{")
+        self.assertTrue(self.summarize(iteration)["runs"][0]["errors"])
+        case["output_checks"] = {"flag": "exists"}
+        ev.write(self.skill / "evals/evals.json", self.suite)
+        iteration, manifest = self.prepare(candidate_only=True)
+        a = manifest["runs"][0]
+        self.complete(iteration, a)
+        outputs = iteration / a["path"] / "outputs"
+        (outputs / "result.json").unlink()
+        (outputs / "flag").touch()
+        self.assertFalse(self.summarize(iteration)["runs"][0]["errors"])
+
+    def test_blind_material_and_input_integrity(self):
+        iteration, manifest = self.prepare(repeat=2)
+        a, _, other, _ = manifest["runs"]
+        path = iteration / a["path"]
+        task = ev.read(path / "task.json")
+        self.assertNotIn("with_skill", str(task))
+        self.assertFalse((Path(task["skill_path"]) / "evals").exists())
+        self.assertNotEqual(task["skill_path"], ev.read(iteration / other["path"] / "task.json")["skill_path"])
+        (path / "inputs/evals/files/input.txt").write_text("different")
+        with self.assertRaisesRegex(ValueError, "inputs"):
+            ev.verify(iteration, a["path"])
+        for item in manifest["runs"]:
+            self.complete(iteration, item)
+        (Path(task["skill_path"]) / "SKILL.md").write_text("changed")
+        self.assertEqual(self.summarize(iteration)["paired_runs"], 1)
+
+    def test_invalidated_receipt_and_legacy_results_are_not_comparable(self):
+        iteration, manifest = self.prepare()
+        item = manifest["runs"][0]
+        (iteration / item["path"] / "inputs/evals/files/input.txt").write_text("changed")
+        with self.assertRaises(ValueError):
+            ev.verify(iteration, item["path"])
+        for row in manifest["runs"]:
+            self.complete(iteration, row)
+        self.assertIsNone(self.summarize(iteration)["delta"])
+        manifest["schema_version"] = 1
+        manifest.pop("plan_sha256")
+        (iteration / "plan.json").unlink()
+        ev.write(iteration / "manifest.json", manifest)
+        result = self.summarize(iteration)
+        self.assertIsNone(result["delta"])
+        self.assertEqual(result["run_summary"]["with_skill"]["graded"], 1)
+
+    def test_output_checks_cannot_escape_outputs(self):
+        for checks in ({"../outside": "exists"}, {"/file": "json"}, {"x": "unknown"}, ["x"]):
+            self.suite["evals"][0]["output_checks"] = checks
+            path = self.skill / "evals/evals.json"
+            ev.write(path, self.suite)
+            self.assertTrue(validate(path, self.skill))
+            with self.assertRaisesRegex(ValueError, "output_checks"):
+                self.prepare()
+
+    def test_missing_plan_or_unverified_launch(self):
+        iteration, manifest = self.prepare()
+        for item in manifest["runs"]:
+            self.complete(iteration, item)
+        (iteration / "ready" / Path(manifest["runs"][0]["path"]).name).unlink()
+        self.assertIsNone(self.summarize(iteration)["delta"])
+        (iteration / "plan.json").unlink()
+        with self.assertRaises((OSError, ValueError)):
+            self.summarize(iteration)
 
     def rubric(self):
         return {"status": "confirmed", "confirmation": "Synthetic user confirmation fixture, cases 1-2",

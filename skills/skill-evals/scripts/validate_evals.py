@@ -12,6 +12,16 @@ def nonempty_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def check_outputs(checks):
+    if not isinstance(checks, dict):
+        return ["output_checks must map relative filenames to checks"]
+    for name, kind in checks.items():
+        if (not nonempty_text(name) or not Path(name).parts or Path(name).is_absolute()
+                or ".." in Path(name).parts or kind not in ("exists", "nonempty", "json")):
+            return ["output_checks requires a relative path and exists, nonempty or json"]
+    return []
+
+
 def validate(path, root):
     errors = []
     try:
@@ -42,6 +52,7 @@ def validate(path, root):
         for field in ("prompt", "expected_output"):
             if not nonempty_text(case.get(field)):
                 errors.append(f"{label}: {field} must be nonempty text")
+        errors.extend(f"{label}: {error}" for error in check_outputs(case.get("output_checks", {})))
         if "scoring" in case:
             errors.extend(f"{label}: {error}" for error in validate_scoring(case["scoring"]))
         for field in ("files", "assertions"):

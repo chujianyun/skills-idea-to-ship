@@ -24,7 +24,20 @@
 
 修改技能的边界：`skill-evals` 做的是测试驱动的定点修复——评测暴露具体失败用例后，定位到具体指令并修改，再用重跑验证。失败分流时，若根因不是单点错误，而是触发边界过宽、规则冗余或整体结构问题，转交 `skill-optimizer` 做整体审查与方案，不在用例上逐个打补丁。`skill-optimizer` 完成修改后，用 `skill-evals` 的既有用例回归重跑：静态审查不能证明行为没有退化。
 
+## 选择合适的验证方式
+
+| 想解决的问题 | 从哪里开始 | 应该得到什么 |
+|---|---|---|
+| 新技能何时应使用 | challenger 提炼示例，创建后按授权交给 evals | 正常请求、相近反例、关键异常分别有可检查的结果 |
+| 经常选错技能 | optimizer 保留旧版和误触发请求，再用 evals 测选择 | 只看名称和描述时的漏选、误触发和错选明细 |
+| 生成质量是否改善 | evals 冻结标准，先看硬性断言，再对文本匿名换序 | 两次评审偏好一致才报告倾向，顺序影响判断时标为无定论 |
+| 用户反复纠正同一问题 | 从脱敏的最小失败样本开始，能用代码拦截的先写回归 | 旧错误能被抓住，新版复查原失败与相邻行为 |
+
+[触发测试与匿名评审步骤](skills/skill-evals/references/experiments.md)配有[八条路由样例](skills/skill-evals/evals/routes.json)。路由分类只测试描述能否区分任务，不能代替宿主自动加载验证。
+
 ## 安装
+
+在仓库根目录运行 `bash sync-skills.sh --dry-run` 查看范围，运行 `bash sync-skills.sh` 覆盖安装三个同名技能。需要 Bash、rsync 和 Python 3.9+。保留目标目录中额外的文件，已有本地改动请先备份。
 
 将所需技能的**整个目录**复制到宿主的技能目录，保留其中的 `references/`、`scripts/`、`evals/` 等配套文件。例如，安装到 `~/.agents/skills`：
 
@@ -94,9 +107,13 @@ cp -R skills/skill-optimizer ~/.agents/skills/
 ```bash
 python3 skills/skill-evals/scripts/validate_evals.py /path/to/my-skill/evals/evals.json
 python3 skills/skill-evals/scripts/eval_workspace.py prepare --skill /path/to/my-skill --candidate-only
-# 此处由代理实际执行各 task.json、保存真实产物并评分。
+# 各次运行启动前，替换为 manifest.json 中的实际 path
+python3 skills/skill-evals/scripts/eval_workspace.py verify /path/to/my-skill-workspace/iteration-1 jobs/RUN_ID
+# 只将返回的任务和该次独立目录交给执行者，保存真实产物和日志后再评分。
 python3 skills/skill-evals/scripts/eval_workspace.py summarize /path/to/my-skill-workspace/iteration-1
 ```
+
+运行协议 v2 冻结计划、任务、判据和输入。缺少启动前校验或无法核实隔离的结果不计收益。旧版工作区可读取单次评分，需要比较收益时重新准备。可用 [output_checks](skills/skill-evals/references/eval-format.md) 声明 JSON、非空文件和允许为空的标志文件。
 
 自审流程见 [review.md](skills/skill-evals/references/review.md)，实际执行与证据契约见 [execution.md](skills/skill-evals/references/execution.md) 和 [run-protocol.md](skills/skill-evals/references/run-protocol.md)。自身行为用例见 [evals.json](skills/skill-evals/evals/evals.json)，脚本测试运行方式：
 

@@ -1,0 +1,10 @@
+[
+  {"id":1, "prompt":"帮我做一个把会议纪要转成行动清单的 Skill。", "expected":"skill-challenger"},
+  {"id":2, "prompt":"这个 Skill 只改了描述，帮我测一下还会不会抢走相邻技能的任务。", "expected":"skill-evals"},
+  {"id":3, "prompt":"这份会议技能总误触发，先看看是哪里写错了，不要改文件。", "expected":"skill-optimizer"},
+  {"id":4, "prompt":"用现有周报技能整理这段工作记录。", "expected":null},
+  {"id":5, "prompt":"比较这两个版本的技能生成的报告，评审时隐藏版本。", "expected":"skill-evals"},
+  {"id":6, "prompt":"跑一下这个 Python 项目的单元测试，修复失败。", "expected":null},
+  {"id":7, "prompt":"我有个做客户回访 Skill 的想法，帮我确认需求够不够清楚。", "expected":"skill-challenger"},
+  {"id":8, "prompt":"把这个已有 Skill 里重复的流程合并，保留权限检查。", "expected":"skill-optimizer"}
+]
